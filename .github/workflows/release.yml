@@ -112,7 +112,7 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             cat > notes.md <<'EOF'
-          ## Nexus Artifacts Promotion Plugin v__TAG__
+          ## Nexus Artifacts Promotion Plugin __TAG__
 
           由 tag `__TAG__` 推送自动构建并发布的正式版本。
 
@@ -127,7 +127,7 @@ jobs:
           EOF
           else
             cat > notes.md <<'EOF'
-          ## Nexus Artifacts Promotion Plugin v__VER__ (build __RUN__)
+          ## Nexus Artifacts Promotion Plugin __VER__ (build __RUN__)
 
           由分支 `__BRANCH__` 推送自动构建的预发布版本，附件为插件 JAR（`nexus-artifacts-promotion-plugin-<版本号>.jar`）及其 MD5 校验文件。
 
