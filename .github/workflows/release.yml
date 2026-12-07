@@ -1,0 +1,224 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]*.[0-9]*.[0-9]*'
+
+# 流水线说明（参照 Build Beta 工作流的模式）：
+#
+# 1. 推送 tag（v* 或 X.Y.Z，如 2.1.0）：构建 JAR → 以该 tag 自动创建正式 Release，
+#    并把「插件 JAR + MD5 校验文件」上传到 Release 下载区。
+#
+# 权限最小化：默认只读，仅 Release 任务提权到 contents: write（创建 Release 需要）。
+permissions:
+  contents: read
+
+jobs:
+  Build:
+    name: Build JAR
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out git repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+
+      - name: Cache Maven packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+          restore-keys: ${{ runner.os }}-m2
+
+      # 读取 pom.xml 的项目版本（供分支构建的 Pre-release tag 命名使用）
+      - name: Read project version
+        id: version
+        run: |
+          VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "版本号：$VERSION"
+
+      # build.sh 会先生成 Rapture 前端 bundle，再执行 mvn package 打出 OSGi bundle JAR
+      - name: Build with Maven
+        run: chmod +x build.sh && ./build.sh clean package
+
+      - name: Run tests
+        run: mvn test
+
+      # 为主 JAR 生成 MD5 校验文件，一并作为 Release 附件，供下载后校验完整性
+      - name: Generate MD5 checksum
+        run: |
+          cd target
+          for f in *.jar; do
+            case "$f" in *-sources.jar|*-javadoc.jar) continue ;; esac
+            md5sum "$f" > "$f.md5"
+            echo "MD5 ($f)："
+            cat "$f.md5"
+          done
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: nexus-artifacts-promotion-plugin
+          path: |
+            target/*.jar
+            target/*.jar.md5
+            !target/*-sources.jar
+            !target/*-javadoc.jar
+          if-no-files-found: error
+
+  Release:
+    name: Create Release
+    needs: Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: nexus-artifacts-promotion-plugin
+          path: dist
+
+      - name: List release files
+        run: ls -lh dist
+
+      # 计算本次发布使用的 tag：
+      # - tag 推送：直接使用被推送的 tag（tag 已存在，Release 挂到该 tag 上）
+      # - 分支推送：v<版本>-beta.<run_number>（run_number 递增保证每次构建的 tag 唯一，互不覆盖）
+      - name: Compute release tag
+        id: tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v${{ needs.Build.outputs.version }}-beta.${{ github.run_number }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "发布 tag：$TAG"
+
+      # 生成 Release 说明（__TAG__ / __VER__ / __RUN__ / __BRANCH__ 为占位符，最后 sed 替换）。
+      # 使用引号 heredoc（<<'EOF'）保证 ${NEXUS_HOME} 等字面量不被 shell 展开；
+      # 注意 heredoc 内容与结束符 EOF 必须顶行书写（YAML 块基础缩进内、无额外缩进）。
+      - name: Prepare release notes
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            cat > notes.md <<'EOF'
+          ## Nexus Artifacts Promotion Plugin __TAG__
+
+          由 tag `__TAG__` 推送自动构建并发布的正式版本。
+
+          ### 安装
+
+          下载附件中的插件 JAR（`nexus-artifacts-promotion-plugin-<版本号>.jar`），放入 Nexus 插件目录：
+
+              ${NEXUS_HOME}/system/com/nexus/artifacts/nexus-artifacts-promotion-plugin/<版本号>/
+
+          重启 Nexus 加载插件（`sudo systemctl restart nexus`）。
+          附件同时提供 `.md5` 校验文件，可用于校验下载完整性。
+          EOF
+          else
+            cat > notes.md <<'EOF'
+          ## Nexus Artifacts Promotion Plugin __VER__ (build __RUN__)
+
+          由分支 `__BRANCH__` 推送自动构建的预发布版本，附件为插件 JAR（`nexus-artifacts-promotion-plugin-<版本号>.jar`）及其 MD5 校验文件。
+
+          ### 安装
+
+          下载附件中的插件 JAR，放入 Nexus 插件目录：
+
+              ${NEXUS_HOME}/system/com/nexus/artifacts/nexus-artifacts-promotion-plugin/<版本号>/
+
+          重启 Nexus 加载插件（`sudo systemctl restart nexus`）。
+          EOF
+          fi
+          sed -e "s/__TAG__/$GITHUB_REF_NAME/" \
+              -e "s/__VER__/${{ needs.Build.outputs.version }}/" \
+              -e "s/__RUN__/${{ github.run_number }}/" \
+              -e "s/__BRANCH__/$GITHUB_REF_NAME/" \
+              notes.md > notes-final.md && mv notes-final.md notes.md
+
+      # ===== 以下全部使用 Runner 内置的 gh CLI + 自动注入的 github.token =====
+      # 无需配置任何 Personal Access Token / secrets，权限来自任务顶部的
+      # permissions: contents: write。
+
+      # tag 推送 → 以已存在的 tag 创建正式 Release，并直接附带 JAR + MD5 附件
+      - name: Create Release and upload JAR
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ls dist/*.jar dist/*.jar.md5   # 附件缺失时在此直接报错（等效 fail_on_unmatched_files）
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Nexus Artifacts Promotion Plugin v$GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --generate-notes \
+            dist/*.jar dist/*.jar.md5
+
+      # 分支推送 → 创建 Pre-release：
+      # --target 指定本次构建的提交（默认会指向默认分支 HEAD，必须显式指定）
+      - name: Create Pre-release and upload JAR
+        if: startsWith(github.ref, 'refs/heads/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ls dist/*.jar dist/*.jar.md5   # 附件缺失时在此直接报错
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "v${{ needs.Build.outputs.version }} (build ${{ github.run_number }})" \
+            --notes-file notes.md \
+            --generate-notes \
+            dist/*.jar dist/*.jar.md5
+
+      # 上传完必须核对一次：附件数/文件名要和 dist/ 里准备上传的完全一致，
+      # 防止「步骤成功但 release 上少了附件」的静默失败。
+      - name: Verify release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          find dist -type f | sed 's#.*/##' | sort > expected.txt
+          echo "准备上传的附件（$(wc -l < expected.txt | tr -d ' ') 个）："
+          cat expected.txt
+
+          ok=0
+          for i in $(seq 1 5); do
+            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[].name' 2>gh_err.log | sort > actual.txt; then
+              echo "第 $i 次查询 release 失败：$(cat gh_err.log)"
+              sleep 3
+              continue
+            fi
+            if diff -q expected.txt actual.txt > /dev/null; then
+              ok=1
+              break
+            fi
+            echo "第 $i 次核对未通过（release 上 $(wc -l < actual.txt | tr -d ' ') 个附件），3 秒后重试…"
+            sleep 3
+          done
+
+          if [ "$ok" != "1" ]; then
+            echo "::error::发布的附件与预期不一致（下面 - 表示缺失、+ 表示多余）："
+            diff -u expected.txt actual.txt || true
+            # 打印 release 当前状态，便于排查（附件列表 / 是否草稿等）
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,isDraft,isPrerelease,assets || true
+            exit 1
+          fi
+          echo "附件核对通过：$(wc -l < actual.txt | tr -d ' ') 个附件齐全"
