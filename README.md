@@ -1,7 +1,7 @@
 # Nexus Artifacts Promotion Plugin
 
-**Version**: 2.1.0
-**Updated**: 2026-06-25
+**Version**: 2.1.1
+**Updated**: 2026-12-29
 **Compatibility**: Nexus Repository Manager 3.45.0+ (PRO & OSS)
 
 Nexus 3 插件，提供制品晋级（Promotion）和 Proxy 仓库远程同步（Sync）功能。

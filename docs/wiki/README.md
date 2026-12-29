@@ -1,6 +1,6 @@
 # Nexus Artifacts Promotion 插件 Code Wiki
 
-本目录是仓库的结构化代码 Wiki，基于源码（pom.xml `2.1.0`，Nexus 3.45.0+ 兼容）分析生成。
+本目录是仓库的结构化代码 Wiki，基于源码（pom.xml `2.1.1`，Nexus 3.45.0+ 兼容）分析生成。
 
 ## 文档目录
 
