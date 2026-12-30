@@ -284,31 +284,28 @@ public class TaskExecutorService {
       String originalName = currentThread.getName();
       currentThread.setName(originalName + "-" + taskId);
 
+      // Set timeout watchdog (interrupted in finally on every exit path to prevent thread leaks)
+      final long timeoutMinutes = taskTimeoutMinutes;
+      Thread timeoutWatchdog = new Thread(() -> {
+        try {
+          Thread.sleep(TimeUnit.MINUTES.toMillis(timeoutMinutes));
+          if (!currentThread.isInterrupted()) {
+            log.warn("Task {} ({}) exceeded timeout of {} minutes, interrupting",
+                taskId, type, timeoutMinutes);
+            currentThread.interrupt();
+          }
+        }
+        catch (InterruptedException e) {
+          // Normal - task completed before timeout
+        }
+      }, "timeout-watchdog-" + taskId);
+      timeoutWatchdog.setDaemon(true);
+      timeoutWatchdog.start();
+
       try {
         log.debug("Task {} ({}) started", taskId, type);
 
-        // Set timeout watchdog
-        final long timeoutMinutes = taskTimeoutMinutes;
-        Thread timeoutWatchdog = new Thread(() -> {
-          try {
-            Thread.sleep(TimeUnit.MINUTES.toMillis(timeoutMinutes));
-            if (!currentThread.isInterrupted()) {
-              log.warn("Task {} ({}) exceeded timeout of {} minutes, interrupting",
-                  taskId, type, timeoutMinutes);
-              currentThread.interrupt();
-            }
-          }
-          catch (InterruptedException e) {
-            // Normal - task completed before timeout
-          }
-        }, "timeout-watchdog-" + taskId);
-        timeoutWatchdog.setDaemon(true);
-        timeoutWatchdog.start();
-
         T result = task.call();
-
-        // Stop the watchdog
-        timeoutWatchdog.interrupt();
 
         log.debug("Task {} ({}) completed successfully", taskId, type);
         return result;
@@ -324,6 +321,9 @@ public class TaskExecutorService {
         throw e;
       }
       finally {
+        // Stop the watchdog on every exit path (success, failure, cancellation)
+        timeoutWatchdog.interrupt();
+
         currentThread.setName(originalName);
 
         // Update task status - only set to COMPLETED if still RUNNING

@@ -198,7 +198,7 @@ Nexus 3 插件，提供制品晋级（Promotion）和 Proxy 仓库远程同步�
         ▼
 ┌───────────────────┐
 │ 1. 权限检查        │  PermissionChecker.checkSyncPermission()
-│    Proxy 仓库删除权 │  (定时任务跳过此步，前端按钮仅 proxy 仓库显示)
+│    Proxy 仓库编辑权 │  (定时任务跳过此步，前端按钮仅 proxy 仓库显示)
 │    验证为 proxy 类型│  → 失败: 显示权限错误提示
 └────────┬──────────┘
          │ 通过
@@ -528,7 +528,7 @@ Docker 镜像专用 API，提供比通用晋级/同步更高效的操作方式�
 | 操作 | 所需权限 | 说明 |
 |------|----------|------|
 | 制品晋级 | `repository-view:edit` + `repository-view:delete` (目标仓库) | 晋级需要上传文件（edit）和删除文件（delete）权限；目标仓库列表按同类型格式匹配，排除远程库（proxy），仅显示用户有 edit+delete 权限的仓库 |
-| Proxy 同步 | `repository-view:delete` (Proxy 仓库) | 需要仓库的删除权限（因为要先删缓存再同步）；同步按钮仅对 proxy 类型仓库显示 |
+| Proxy 同步 | `repository-view:edit` (Proxy 仓库) | 需要仓库的编辑权限；同步按钮仅对 proxy 类型仓库显示 |
 | 同步队列 | 登录认证即可 | 所有已登录用户均可查看同步队列，无需管理员权限 |
 | 定时同步任务 | 无（管理员操作） | 由管理员在 Task 界面创建，跳过权限检查 |
 

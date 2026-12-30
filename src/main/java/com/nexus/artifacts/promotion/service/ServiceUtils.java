@@ -347,14 +347,19 @@ public class ServiceUtils {
 
   /**
    * Read entire stream into a string using UTF-8 encoding.
+   * Uses a character-stream reader so multi-byte UTF-8 sequences split across
+   * read boundaries are decoded correctly (avoids corrupted characters).
    */
   public static String readStream(final InputStream input) throws IOException {
     if (input == null) return "";
     StringBuilder sb = new StringBuilder();
-    byte[] buffer = new byte[8192];
-    int bytesRead;
-    while ((bytesRead = input.read(buffer)) != -1) {
-      sb.append(new String(buffer, 0, bytesRead, "UTF-8"));
+    char[] buffer = new char[8192];
+    try (java.io.Reader reader = new java.io.BufferedReader(
+        new java.io.InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
+      int charsRead;
+      while ((charsRead = reader.read(buffer)) != -1) {
+        sb.append(buffer, 0, charsRead);
+      }
     }
     return sb.toString();
   }

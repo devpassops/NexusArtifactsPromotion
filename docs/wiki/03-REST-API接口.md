@@ -20,7 +20,7 @@
 
 | 方法 | 路径 | 入参 | 返回/行为 | 调用 |
 |------|------|------|-----------|------|
-| GET | `/permission?repository=&format=` | 仓库名、格式 | 是否有同步权限（proxy + delete） | `PermissionChecker.hasSyncPermission` |
+| GET | `/permission?repository=&format=` | 仓库名、格式 | 是否有同步权限（proxy + edit） | `PermissionChecker.hasSyncPermission` |
 | POST | `/execute` | `SyncRequest` | `{taskId}`，异步执行；Docker 格式自动转 DockerService | `SyncService.sync` |
 | GET | `/task/{taskId}` | 任务 ID | `SyncTaskInfo`：状态+文件明细 | `SyncService.getTaskInfo` |
 | GET | `/proxy-repositories` | — | Proxy 仓库列表及各仓库 delete 权限标记 | `RepositoryManager` + `PermissionChecker` |
@@ -33,7 +33,7 @@
 |------|------|------|------|
 | GET | `/` | 全部任务列表（promotion+sync 合并），支持分页/筛选参数 | `SyncService.getAllSyncTasks` + `PromotionService.getAllPromotionTasksAsSyncTaskInfo` + `DockerService.getAll*` |
 | GET | `/active` | 活跃任务列表 | `getActiveSyncTasks` 等 |
-| GET | `/{taskId}` | 单任务详情 | `getTaskInfo`/`getTaskResult` |
+| GET | `/task/{taskId}` | 单任务详情 | `getTaskInfo`/`getTaskResult` |
 | POST | `/terminate/{taskId}` | 终止任务 | `cancelTask`（`TaskExecutorService` 统一入口） |
 | GET | `/user` | 当前登录用户名 | `PermissionChecker.getCurrentUsername` |
 

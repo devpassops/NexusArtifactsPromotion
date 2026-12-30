@@ -199,7 +199,7 @@ public class SyncQueueResource implements Resource {
    * Get a specific task by ID.
    */
   @GET
-  @Path("/{taskId}")
+  @Path("/task/{taskId}")
   @Produces(MediaType.APPLICATION_JSON)
   @ApiOperation("Get task details")
   public Response getTask(@PathParam("taskId") final String taskId) {

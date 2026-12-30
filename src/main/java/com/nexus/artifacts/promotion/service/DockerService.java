@@ -1308,24 +1308,28 @@ public class DockerService {
       final String nexusBaseUrl,
       final String sourceMd5, final String targetMd5) throws IOException
   {
-    // Download from source using connection pool
+    // Download from source as a stream (never load the whole blob into memory)
     String sourceUrl = nexusBaseUrl + "/repository/" + sourceRepo + "/" + blobPath;
     Map<String, String> authHeaders = buildAuthHeaders(cookieHeader, csrfToken);
 
-    HttpClientPool.HttpResponse downloadResponse = httpClientPool.get(sourceUrl, authHeaders);
-    if (!downloadResponse.isSuccess()) {
+    HttpClientPool.HttpResponse downloadResponse = httpClientPool.getStream(sourceUrl, authHeaders);
+    if (!downloadResponse.isSuccess() || downloadResponse.getStream() == null) {
       throw new IOException("Download blob failed: HTTP " + downloadResponse.getStatusCode() + " - " + downloadResponse.getBody());
     }
 
-    // Upload to target using connection pool with streaming
+    // Stream the download straight into the target upload (fixed-length when known)
     String targetUrl = nexusBaseUrl + "/repository/" + targetRepo + "/" + blobPath;
-    byte[] blobData = downloadResponse.getBody().getBytes("UTF-8");
+    try {
+      HttpClientPool.HttpResponse uploadResponse = httpClientPool.putStream(
+          targetUrl, downloadResponse.getStream(), downloadResponse.getContentLength(),
+          "application/octet-stream", authHeaders);
 
-    HttpClientPool.HttpResponse uploadResponse = httpClientPool.put(
-        targetUrl, blobData, "application/octet-stream", authHeaders);
-
-    if (!uploadResponse.isSuccess()) {
-      throw new IOException("Upload blob failed: HTTP " + uploadResponse.getStatusCode() + " - " + uploadResponse.getBody());
+      if (!uploadResponse.isSuccess()) {
+        throw new IOException("Upload blob failed: HTTP " + uploadResponse.getStatusCode() + " - " + uploadResponse.getBody());
+      }
+    }
+    finally {
+      downloadResponse.disconnect();
     }
 
     PromotionTaskResult.FileItem item = new PromotionTaskResult.FileItem(blobPath, "image");
